@@ -19,21 +19,44 @@ const capture=process.env.CAPTURE==='1';
   await desktop.getByRole('button',{name:'Share',exact:true}).click();
   await desktop.getByRole('link',{name:/LinkedIn/}).waitFor();await desktop.keyboard.press('Escape');
   await act(desktop,'start').click();
-  await desktop.clock.runFor(25000);
+  await desktop.locator('#room').selectOption('-1');
+  if(capture)await desktop.screenshot({path:'qa-output/overview.jpg',quality:86});
+  await act(desktop,'task').click();
+  await desktop.clock.runFor(5200);
+  const stride=await desktop.locator('[data-cat]').getAttribute('transform');
+  await desktop.clock.runFor(280);
+  assert.notEqual(await desktop.locator('[data-cat]').getAttribute('transform'),stride);
+  if(capture)await desktop.screenshot({path:'qa-output/moving.jpg',quality:86});
+  await desktop.clock.runFor(20600);
   assert.match(await desktop.locator('#caption').textContent(),/morsel|innocent/);
   const state=()=>desktop.evaluate(()=>JSON.parse(localStorage.getItem('olaf-day-v1')));
   assert.equal((await state()).stats[1],1);
   await act(desktop,'pause').click();const pos=await desktop.locator('[data-cat]').getAttribute('transform');
   await desktop.clock.runFor(2000);assert.equal(await desktop.locator('[data-cat]').getAttribute('transform'),pos);
   await act(desktop,'pause').click();
-  await act(desktop,'olaf').click();await act(desktop,'cuddle').click();await desktop.clock.runFor(18000);
+  await desktop.locator('#room').selectOption('-2');
+  await act(desktop,'olaf').click();await act(desktop,'cuddle').click();
+  for(let i=0;i<15&&!(await desktop.locator('#cuddle-shot').isVisible());i++)await desktop.clock.runFor(760);
+  await desktop.locator('#cuddle-shot').waitFor();
+  if(capture)await desktop.screenshot({path:'qa-output/cuddle.jpg',quality:86});
+  await act(desktop,'end-cuddle').click();await desktop.clock.runFor(12000);
   assert((await state()).stats[5]>=1);
-  for(let i=0;i<15;i++){
+  for(let i=0;i<14;i++){
    await act(desktop,'task').click();await desktop.clock.runFor(24500);
-   if(i===4&&capture)await desktop.screenshot({path:'qa-output/gameplay.jpg',quality:85});
+   if(i===3&&capture){
+      await desktop.locator('#room').selectOption('2');
+      await desktop.clock.runFor(650);
+      await desktop.screenshot({path:'qa-output/gameplay.jpg',quality:86});
+      await desktop.locator('#room').selectOption('-2');
+    }
   }
   await act(desktop,'report').waitFor();
+  await desktop.locator('.evening > img').first().evaluate(img=>img.decode());
   if(capture)await desktop.screenshot({path:'qa-output/finale.jpg',quality:85});
+  await act(desktop,'memory').click();
+  await desktop.getByText('He used to fit in a little cardboard box.',{exact:false}).waitFor();
+  await desktop.locator('.memory > img').evaluate(img=>img.decode());
+  if(capture)await desktop.screenshot({path:'qa-output/memory.jpg',quality:86});
   await act(desktop,'report').click();
   await desktop.getByText('Times forgiven: Every single time.').waitFor();
   const [down]=await Promise.all([desktop.waitForEvent('download'),act(desktop,'download').click()]);
@@ -48,9 +71,9 @@ const capture=process.env.CAPTURE==='1';
   mobile.once('dialog',d=>d.accept());await act(mobile,'restart').tap();
   await mobile.getByRole('heading',{name:'Make tea',exact:true}).waitFor();
   const social=await open(1200,630);
-  if(capture){const png=await social.screenshot({path:'public/preview.png'});assert.equal(png.readUInt32BE(16),1200);assert.equal(png.readUInt32BE(20),630);}
+  if(capture){await act(social,'start').click();await social.locator('#room').selectOption('-1');await social.clock.runFor(450);const png=await social.screenshot({path:'public/preview.png'});assert.equal(png.readUInt32BE(16),1200);assert.equal(png.readUInt32BE(20),630);}
   else{const response=await social.request.get(new URL('preview.png',url).href);assert(response.ok());const png=await response.body();assert.equal(png.readUInt32BE(16),1200);}
   assert.deepEqual(errors,[]);
-  console.log('Passed full day, ignored and redirected mischief, cuddles, pause, restart, touch, save, report PNG and sharing.');
+  console.log('Passed painted apartment and camera, full day, ignored and redirected mischief, cuddle cut, evening and kitten memory, pause, restart, touch, save, report PNG and sharing.');
  }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

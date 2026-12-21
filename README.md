@@ -6,6 +6,6 @@ One apartment. One cat. Absolutely no supervision.
 
 Choose each task or tap an object to walk over. Tap Olaf for play, food, affection and other interactions. E runs the current task, O opens Olaf’s menu, and Escape pauses. Progress stays in your browser.
 
-The apartment, characters and procedural sound were created for this game. The cover is original OpenAI-generated art. The private project references are excluded from Git and the build.
+The cover, painted apartment, character pose sheets, cuddle scene, evening and kitten memory are original OpenAI-generated illustrations. The animated poses, floor routes, camera, incident overlays and procedural sound were implemented for this game. The private project references are excluded from Git and the build.
 
 Run `pnpm install --frozen-lockfile`, `pnpm dev`, and `pnpm build`. Codex (GPT-6) implemented the game. Exact image model and token counts were unavailable.

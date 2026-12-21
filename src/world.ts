@@ -1,7 +1,17 @@
 export type Point=[number,number];
 export const rooms=['Living room','Kitchen','Bedroom','Bathroom','Hall'];
-export const nodes:Point[]=[[210,420],[430,420],[535,420],[740,420],[940,420],[210,160],[430,160],[535,160],[740,160],[940,160],[535,290],[280,510],[805,510],[190,215],[800,230],[466,530],[920,510],[315,210]];
-const edges=[[0,1],[1,2],[2,3],[3,4],[5,6],[6,7],[7,8],[8,9],[7,10],[10,2],[0,11],[3,12],[5,13],[8,14],[1,15],[4,16],[5,17]];
+// Calibrated against the illustrated set at its original 1536 × 1024 resolution.
+const floorPoints:Point[]=[
+  [235,526],[541,466],[665,451],[975,455],[1215,478],
+  [493,416],[493,336],[737,380],[830,318],[1269,391],
+  [737,451],[355,602],[665,592],[440,318],[885,326],
+  [576,448],[1278,501],[783,325],[653,538],[1269,458],
+];
+export const nodes:Point[]=floorPoints.map(([x,y])=>[x*1200/1536,y*800/1024]);
+export const edges:readonly Point[]=[
+  [0,1],[0,11],[1,15],[15,5],[5,6],[6,13],[15,2],[2,10],[10,7],[7,17],
+  [17,8],[8,14],[10,3],[3,4],[4,19],[19,9],[19,16],[2,18],[18,12],
+];
 export function route(from:number,to:number){
   const paths=[[from]], seen=new Set([from]);
   for(const path of paths){
