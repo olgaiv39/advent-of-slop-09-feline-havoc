@@ -61,6 +61,7 @@ const capture=process.env.CAPTURE==='1';
   await desktop.getByText('Times forgiven: Every single time.').waitFor();
   const [down]=await Promise.all([desktop.waitForEvent('download'),act(desktop,'download').click()]);
   const data=await fs.readFile(await down.path());assert.equal(data.readUInt32BE(16),1400);assert.equal(data.readUInt32BE(20),1000);
+  if(capture)await fs.writeFile('qa-output/report.png',data);
   await desktop.reload();await act(desktop,'continue').click();await act(desktop,'report').waitFor();
   const mobile=await open(390,844,true);
   await act(mobile,'start').tap();await mobile.locator('#room').selectOption('0');
@@ -71,7 +72,7 @@ const capture=process.env.CAPTURE==='1';
   mobile.once('dialog',d=>d.accept());await act(mobile,'restart').tap();
   await mobile.getByRole('heading',{name:'Make tea',exact:true}).waitFor();
   const social=await open(1200,630);
-  if(capture){await act(social,'start').click();await social.locator('#room').selectOption('-1');await social.clock.runFor(450);const png=await social.screenshot({path:'public/preview.png'});assert.equal(png.readUInt32BE(16),1200);assert.equal(png.readUInt32BE(20),630);}
+  if(capture){const png=await social.screenshot({path:'public/preview.png'});assert.equal(png.readUInt32BE(16),1200);assert.equal(png.readUInt32BE(20),630);}
   else{const response=await social.request.get(new URL('preview.png',url).href);assert(response.ok());const png=await response.body();assert.equal(png.readUInt32BE(16),1200);}
   assert.deepEqual(errors,[]);
   console.log('Passed painted apartment and camera, full day, ignored and redirected mischief, cuddle cut, evening and kitten memory, pause, restart, touch, save, report PNG and sharing.');
