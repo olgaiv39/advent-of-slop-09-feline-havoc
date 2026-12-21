@@ -1,0 +1,48 @@
+name: Verify the published updated OLAF! artwork
+on:
+  push:
+    branches: [day09-coat-review]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      PLAY_URL: https://olgaiv39.github.io/advent-of-slop-09-feline-havoc/
+      VITE_SITE_URL: https://olgaiv39.github.io/advent-of-slop-09-feline-havoc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 90c1a06ec02ffa7b7dda3b4031e1d6191e5ce794
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Confirm live release bytes
+        run: |
+          cd dist
+          for i in {1..30}; do
+            if curl -fsS -H 'Cache-Control: no-cache' "${PLAY_URL}?release=90c1a06ec02ffa7b7dda3b4031e1d6191e5ce794" -o "$RUNNER_TEMP/live-index" && cmp -s index.html "$RUNNER_TEMP/live-index"; then
+              break
+            fi
+            sleep 4
+          done
+          cmp index.html "$RUNNER_TEMP/live-index"
+          for path in assets/* favicon.png preview.png; do
+            curl -fsS "${PLAY_URL}${path}" -o "$RUNNER_TEMP/live-asset"
+            cmp "$path" "$RUNNER_TEMP/live-asset"
+          done
+      - name: Test the public GitHub Pages site in Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/qa" playwright --no-audit --no-fund
+          export NODE_PATH="$RUNNER_TEMP/qa/node_modules"
+          export CHROME_BIN="$(command -v google-chrome)"
+          if [ -z "$CHROME_BIN" ]; then
+            "$RUNNER_TEMP/qa/node_modules/.bin/playwright" install --with-deps chromium
+          fi
+          node tests/browser.cjs
