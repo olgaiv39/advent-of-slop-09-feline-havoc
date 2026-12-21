@@ -1,0 +1,50 @@
+name: Verify the updated OLAF! coat
+on:
+  push:
+    branches: [day09-coat-review]
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      CAPTURE: 1
+      PLAY_URL: http://127.0.0.1:4173/advent-of-slop-09-feline-havoc/
+      VITE_SITE_URL: https://olgaiv39.github.io/advent-of-slop-09-feline-havoc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: test ! -e dist/references && test -z "$(git ls-files references)"
+      - name: Test the built site at the Pages subpath
+        run: |
+          npm install --prefix "$RUNNER_TEMP/qa" playwright --no-audit --no-fund
+          export NODE_PATH="$RUNNER_TEMP/qa/node_modules"
+          export CHROME_BIN="$(command -v google-chrome)"
+          if [ -z "$CHROME_BIN" ]; then
+            "$RUNNER_TEMP/qa/node_modules/.bin/playwright" install --with-deps chromium
+          fi
+          mkdir -p "$RUNNER_TEMP/www/advent-of-slop-09-feline-havoc"
+          cp -a dist/. "$RUNNER_TEMP/www/advent-of-slop-09-feline-havoc/"
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory "$RUNNER_TEMP/www" > "$RUNNER_TEMP/http.log" 2>&1 &
+          trap 'kill "$!" 2>/dev/null || true' EXIT
+          for i in {1..15}; do
+            curl -fsS "$PLAY_URL" >/dev/null && break
+            sleep 1
+          done
+          node tests/browser.cjs
+      - name: Save captures from Chromium
+        run: |
+          mkdir -p qa-output/parts
+          split -b 300000 -d -a 3 public/preview.png qa-output/parts/preview-
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add public/preview.png qa-output
+          git commit -m 'Capture the updated OLAF! coat in Chromium'
+          git push origin HEAD:day09-coat-review
