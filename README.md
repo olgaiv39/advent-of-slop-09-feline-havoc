@@ -9,3 +9,7 @@ Choose each task or tap an object to walk over. Tap Olaf for play, food, affecti
 The cover, painted apartment, character pose sheets, cuddle scene, evening and kitten memory are original OpenAI-generated illustrations. The animated poses, floor routes, camera, incident overlays and procedural sound were implemented for this game. The private project references are excluded from Git and the build.
 
 Run `pnpm install --frozen-lockfile`, `pnpm dev`, and `pnpm build`. Codex (GPT-6) implemented the game. Exact image model and token counts were unavailable.
+
+## Docker
+
+Run `docker compose up --build` to serve the production build locally. See the [Docker guide](docs/docker.md) for the port, development and validation commands.
