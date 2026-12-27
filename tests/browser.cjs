@@ -162,7 +162,7 @@ const capturePath=name=>join(captureDir,name);
   await act(touch,'continue').tap();
   await touch.locator('#room').selectOption('-1');
   const tea=touch.locator('[data-object="12"] .target-hit');
-  await tea.tap();
+  await touch.locator('[data-object="12"]').tap();
   await act(touch,'cancel').waitFor();
   const hit=await tea.boundingBox();
   assert(hit);
