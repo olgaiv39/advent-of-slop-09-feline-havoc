@@ -1,10 +1,12 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const { join } = require('node:path');
 const { chromium } = require('playwright');
 
 const config = require('../.github/ci.json');
 const base = new URL(process.argv[2]);
-const out = 'qa-output';
+const capture = process.env.CAPTURE !== '0';
+const out = process.env.QA_DIR || 'qa-output';
 const errors = [];
 
 async function run(browser, viewport, touch) {
@@ -35,16 +37,16 @@ async function run(browser, viewport, touch) {
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),
         `Horizontal overflow at ${viewport.width} × ${viewport.height}`);
     }
-    await page.screenshot({path:`${out}/viewport-${viewport.width}.png`});
+    if (capture) await page.screenshot({path:join(out,`viewport-${viewport.width}.png`)});
     assert.deepEqual(errors,[]);
   } catch(error) {
-    await page.screenshot({path:`${out}/failure-${viewport.width}.png`}).catch(()=>undefined);
+    if (capture) await page.screenshot({path:join(out,`failure-${viewport.width}.png`)}).catch(()=>undefined);
     throw error;
   } finally {await context.close();}
 }
 
 (async()=>{
-  await fs.mkdir(out,{recursive:true});
+  if (capture) await fs.mkdir(out,{recursive:true});
   const browser = await chromium.launch({executablePath:process.env.CHROME_BIN || undefined});
   try {
     await run(browser,{width:1440,height:900},false);

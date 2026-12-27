@@ -38,6 +38,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Test saves and simulation
+        run: sh scripts/test-model.sh
       - run: pnpm build
         env:
           VITE_SITE_URL: https://olgaiv39.github.io/advent-of-slop-09-feline-havoc
@@ -66,13 +68,13 @@ jobs:
           url="http://127.0.0.1:4173/$name/"
           curl --retry 5 --retry-connrefused --retry-delay 1 -fsS "$url" -o /dev/null
           node scripts/verify-site.mjs served "$url" "$GITHUB_SHA"
-          node scripts/ci-browser.cjs "$url"
-          CAPTURE=1 PLAY_URL="$url" node tests/browser.cjs
+          CAPTURE=0 node scripts/ci-browser.cjs "$url"
+          PLAY_URL="$url" node tests/browser.cjs
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7
-        if: always() && hashFiles('qa-output/**') != ''
+        if: always() && hashFiles('qa-output/server.log') != ''
         with:
           name: browser-evidence
-          path: qa-output/
+          path: qa-output/server.log
           retention-days: 10
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: inputs.publish && github.ref == 'refs/heads/main'

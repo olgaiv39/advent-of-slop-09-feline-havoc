@@ -94,7 +94,7 @@ jobs:
           export CHROME_BIN="$(command -v google-chrome)"
           "$CHROME_BIN" --version
           url=http://127.0.0.1:8109/
-          node scripts/ci-browser.cjs "$url"
+          CAPTURE=0 node scripts/ci-browser.cjs "$url"
 
       - name: Capture service logs
         if: always()
@@ -110,5 +110,8 @@ jobs:
         if: always()
         with:
           name: docker-evidence
-          path: qa-output/
+          path: |
+            qa-output/base-images.txt
+            qa-output/docker-metrics.txt
+            qa-output/docker-services.log
           retention-days: 10
