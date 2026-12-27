@@ -15,7 +15,7 @@ To run the smoke test locally, install `playwright@1.58.2` with npm in a tempora
 
 ## Review and release
 
-Open a pull request targeting main. Initial topic-branch pushes run the build and model checks. Full browser checks run on pull requests, manual CI, deployment builds and reruns of topic-branch CI. CI evidence is attached to the workflow run. Use the manual CI audit input when reviewing pnpm advisories.
+Open a pull request targeting main. Initial topic-branch pushes run the build and model checks. Full browser checks run on pull requests, manual CI, deployment builds and reruns of topic-branch CI. Hosted CI attaches the local HTTP server log to the workflow run. Run capture locally with synthetic fixtures and a private `QA_DIR` when reviewing visuals. Use the manual CI audit input when reviewing pnpm advisories.
 
 The owner merges after review. Publish runs the shared validation, uploads the tested artifact and deploys from main. The dependent verification job checks the expected release SHA and critical asset hashes after a bounded propagation period. If live verification fails after deployment succeeded, inspect the Pages URL and release marker in the verification log before retrying Publish. Checkout and validation use read-only permissions. The production URL is [OLAF!](https://olgaiv39.github.io/advent-of-slop-09-feline-havoc/).
 
