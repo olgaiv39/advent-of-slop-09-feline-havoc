@@ -221,7 +221,10 @@ function begin(again: boolean) {
     render();
     return;
   }
-  if (again && protectedSave && !confirm(saveMessage(result) + ' Replace it with a new day?')) return;
+  if (again && protectedSave && !confirm(saveMessage(result) + ' Replace it with a new day?')) {
+    replaceProtectedSave = false;
+    return;
+  }
 
   persist = !again || result.kind !== 'unavailable';
   replaceProtectedSave = again && protectedSave;

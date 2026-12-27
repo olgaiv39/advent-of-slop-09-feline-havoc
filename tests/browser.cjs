@@ -118,6 +118,28 @@ const capturePath=name=>join(captureDir,name);
   assert.equal(recovered.seed,42);
   await recovery.close();
 
+  const replacement=await savedPage({...fixture,version:2});
+  await replacement.evaluate(()=>{window.blockSaveWrite=true;});
+  replacement.once('dialog',dialog=>dialog.accept());
+  await act(replacement,'start').click();
+  assert.match(await replacement.locator('#save-status').textContent(),/could not be saved/);
+  const newer=JSON.stringify({...fixture,chapter:2,task:2,version:3});
+  await replacement.evaluate(raw=>{
+   window.blockSaveWrite=false;
+   localStorage.setItem('olaf-day-v1',raw);
+  },newer);
+  const answers=['accept','dismiss'];
+  const answer=dialog=>dialog[answers.shift()]();
+  replacement.on('dialog',answer);
+  await act(replacement,'restart').click();
+  replacement.off('dialog',answer);
+  assert.deepEqual(answers,[]);
+  await act(replacement,'olaf').click();
+  await act(replacement,'care').click();
+  await act(replacement,'secure').click();
+  assert.equal(await replacement.evaluate(()=>localStorage.getItem('olaf-day-v1')),newer);
+  await replacement.close();
+
   const finale=await savedPage({...fixture,chapter:3,task:3,secure:true});
   await act(finale,'continue').click();
   await finale.evaluate(()=>document.activeElement?.blur());
@@ -178,11 +200,12 @@ const capturePath=name=>join(captureDir,name);
     return window.exportMode==='context'?null:context.apply(this,args);
    };
    HTMLCanvasElement.prototype.toBlob=function(callback,...args){
+    if(window.exportMode==='throw')throw Error('fixture encode failure');
     if(window.exportMode==='encode')queueMicrotask(()=>callback(null));
     else encode.call(this,callback,...args);
    };
   });
-  for (const mode of ['context','image','encode']){
+  for (const mode of ['context','image','encode','throw']){
    await exporting.evaluate(mode=>{
     window.exportMode=mode;
     document.querySelector('#report-status')?.remove();
