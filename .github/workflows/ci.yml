@@ -38,6 +38,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Test saves and simulation
+        run: sh scripts/test-model.sh
       - run: pnpm build
         env:
           VITE_SITE_URL: https://olgaiv39.github.io/advent-of-slop-09-feline-havoc
