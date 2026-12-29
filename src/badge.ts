@@ -72,6 +72,12 @@ const css = `
     gap: 0.5em;
     padding: 0.4rem 0.75rem;
   }
+  .copy-status:not(:empty) {
+    max-width: 13rem;
+    padding: 0.4rem 0.75rem;
+    color: #f6ecd6;
+    white-space: normal;
+  }
   svg {
     width: 1em;
     height: 1em;
@@ -142,23 +148,36 @@ const share = (host: HTMLElement): [HTMLButtonElement, HTMLElement] => {
     return { anchor, href };
   });
   const copy = button('Copy link');
-  menu.append(...links.map(({ anchor }) => anchor), copy);
+  const status = document.createElement('div');
+  status.className = 'copy-status';
+  status.setAttribute('role', 'status');
+  menu.append(...links.map(({ anchor }) => anchor), copy, status);
 
   const address = (): string => location.origin + location.pathname;
   let shown = false;
+  let copyRequest = 0;
   const open = (next: boolean): void => {
     shown = next;
     menu.hidden = !shown;
     opener.setAttribute('aria-expanded', String(shown));
+    copyRequest++;
     copy.textContent = 'Copy link';
+    status.textContent = '';
     // The page may have set its title since it loaded.
     if (shown) for (const { anchor, href } of links) anchor.href = href(address(), document.title);
   };
 
   opener.addEventListener('click', () => open(!shown));
   copy.addEventListener('click', async () => {
-    await navigator.clipboard.writeText(address());
-    copy.textContent = 'Link copied';
+    const request = ++copyRequest;
+    copy.textContent = 'Copy link';
+    status.textContent = '';
+    try {
+      await navigator.clipboard.writeText(address());
+      if (request === copyRequest) copy.textContent = 'Link copied';
+    } catch {
+      if (request === copyRequest) status.textContent = 'Could not copy the link. Copy it from the address bar or try again.';
+    }
   });
   document.addEventListener('click', (event) => {
     if (!event.composedPath().includes(host)) open(false);

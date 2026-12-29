@@ -34,6 +34,60 @@ const capturePath=name=>join(captureDir,name);
   const desktop=await open(1440,900);
   await desktop.getByRole('button',{name:'Share',exact:true}).click();
   await desktop.getByRole('link',{name:/LinkedIn/}).waitFor();await desktop.keyboard.press('Escape');
+  const share=desktop.getByRole('button',{name:'Share',exact:true});
+  const copy=desktop.getByRole('button',{name:'Copy link',exact:true});
+  const copied=desktop.getByRole('button',{name:'Link copied',exact:true});
+  const copyStatus=desktop.locator('advent-badge [role="status"]');
+  await desktop.evaluate(()=>{
+   window.clipboardWrites=[];
+   window.testClipboard={writeText(text){
+    return new Promise((resolve,reject)=>window.clipboardWrites.push({
+     text, succeed:resolve, fail:()=>reject(new DOMException('Fixture denied','NotAllowedError')),
+    }));
+   }};
+   Object.defineProperty(navigator,'clipboard',{configurable:true,value:window.testClipboard});
+  });
+  const finishCopy=(index,result)=>desktop.evaluate(async ([index,result])=>{
+   const write=window.clipboardWrites[index];
+   write[result]();
+  },[index,result]);
+  await share.click();
+  await copy.click();
+  assert.equal(await desktop.evaluate(()=>window.clipboardWrites[0].text),new URL(url).origin+new URL(url).pathname);
+  await finishCopy(0,'succeed');
+  await copied.waitFor();
+
+  await copied.click();
+  await finishCopy(1,'fail');
+  await copy.waitFor();
+  await copyStatus.filter({hasText:'Could not copy the link.'}).waitFor();
+  await copy.click();
+  await finishCopy(2,'succeed');
+  await copied.waitFor();
+  assert.equal(await copyStatus.textContent(),'');
+
+  await desktop.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:undefined}));
+  await copied.click();
+  await copyStatus.filter({hasText:'Could not copy the link.'}).waitFor();
+  await copy.waitFor();
+  await desktop.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:window.testClipboard}));
+
+  await copy.click();
+  await copy.click();
+  await finishCopy(4,'succeed');
+  await copied.waitFor();
+  await finishCopy(3,'fail');
+  assert.equal(await copyStatus.textContent(),'');
+  await copied.waitFor();
+
+  await copied.click();
+  await copy.click();
+  await finishCopy(6,'fail');
+  await copyStatus.filter({hasText:'Could not copy the link.'}).waitFor();
+  await finishCopy(5,'succeed');
+  await copy.waitFor();
+  assert.match(await copyStatus.textContent(),/Could not copy the link/);
+  await desktop.keyboard.press('Escape');
   await act(desktop,'start').click();
   await desktop.locator('#room').selectOption('-1');
   if(capture)await desktop.screenshot({path:capturePath('overview.jpg'),quality:86});
@@ -183,6 +237,7 @@ const capturePath=name=>join(captureDir,name);
    const encode=HTMLCanvasElement.prototype.toBlob;
    const text=CanvasRenderingContext2D.prototype.fillText;
    window.reportText=[];
+   window.pendingReportBlobs=[];
    CanvasRenderingContext2D.prototype.fillText=function(value,...args){
     window.reportText.push(value);
     return text.call(this,value,...args);
@@ -202,6 +257,10 @@ const capturePath=name=>join(captureDir,name);
    HTMLCanvasElement.prototype.toBlob=function(callback,...args){
     if(window.exportMode==='throw')throw Error('fixture encode failure');
     if(window.exportMode==='encode')queueMicrotask(()=>callback(null));
+    else if(window.exportMode==='queued')window.pendingReportBlobs.push(success=>{
+     if(success)encode.call(this,callback,...args);
+     else callback(null);
+    });
     else encode.call(this,callback,...args);
    };
   });
@@ -213,9 +272,40 @@ const capturePath=name=>join(captureDir,name);
    await act(exporting,'download').click();
    await exporting.getByText('The PNG report could not be downloaded. Please try again.').waitFor();
   }
+  const reportStatus=exporting.locator('#report-status');
+  const exportMode=mode=>exporting.evaluate(mode=>{window.exportMode=mode;},mode);
+  const queueExport=async()=>{
+   await exportMode('queued');
+   await act(exporting,'download').click();
+   await exporting.waitForFunction(()=>window.pendingReportBlobs.length===1);
+  };
+  const settleExport=success=>exporting.evaluate(success=>window.pendingReportBlobs.shift()(success),success);
+
+  await queueExport();
+  await exportMode('normal');
+  await Promise.all([exporting.waitForEvent('download'),act(exporting,'download').click()]);
+  await settleExport(false);
+  assert.equal(await reportStatus.count(),0,'An older failure must leave the report clear after a newer download.');
+
+  await queueExport();
+  await exportMode('context');
+  await act(exporting,'download').click();
+  await reportStatus.waitFor();
+  await Promise.all([exporting.waitForEvent('download'),settleExport(true)]);
+  assert.match(await reportStatus.textContent(),/could not be downloaded/);
+
+  await queueExport();
+  await act(exporting,'quiet').click();
+  await act(exporting,'report').click();
+  await settleExport(false);
+  assert.equal(await reportStatus.count(),0,'A new report view must ignore feedback from the previous view.');
+
+  await queueExport();
   await exporting.evaluate(()=>{window.exportMode='delay';window.reportText.length=0;});
   await act(exporting,'download').click();
   await act(exporting,'replay').click();
+  await settleExport(false);
+  assert.equal(await reportStatus.count(),0);
   const [delayed]=await Promise.all([
    exporting.waitForEvent('download'),
    exporting.evaluate(()=>window.finishReportImage()),
@@ -228,7 +318,7 @@ const capturePath=name=>join(captureDir,name);
   assert.equal(delayedData.readUInt32BE(20),1000);
   await exporting.close();
   assert.deepEqual(errors,[]);
-  console.log('Passed save recovery, repeated keyboard and touch input, delayed report snapshots and export failures.');
+  console.log('Passed save recovery, repeated keyboard and touch input, report snapshots, export feedback races and clipboard retries.');
   console.log('Passed painted apartment and camera, full day, ignored and redirected mischief, cuddle cut, evening and kitten memory, pause, restart, touch, save, report PNG and sharing.');
  }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

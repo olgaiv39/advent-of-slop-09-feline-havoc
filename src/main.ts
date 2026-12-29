@@ -23,6 +23,7 @@ const memory='He used to fit in a little cardboard box.<br>Somehow, he ended up 
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let ctx:AudioContext|undefined,purr:GainNode|undefined;
 let audioRequest = 0;
+let reportRequest = 0;
 function audioLevel(value:number){if(ctx&&purr)purr.gain.setTargetAtTime(sound&&!document.hidden&&!paused?value:0,ctx.currentTime,.12);}
 function note(hz:number){if(!sound||ctx?.state!=='running')return;const o=ctx.createOscillator(),g=ctx.createGain(),now=ctx.currentTime;o.frequency.value=hz;o.type='sine';g.gain.setValueAtTime(.035,now);g.gain.exponentialRampToValueAtTime(.0001,now+.14);o.connect(g).connect(ctx.destination);o.start();o.stop(now+.15);}
 async function audio() {
@@ -245,13 +246,14 @@ function begin(again: boolean) {
 
 function reportDownload() {
   const stats = [...session.state.save.stats];
-  const requestedSession = session;
+  const request = ++reportRequest;
+  const section = root.querySelector('.report section');
   const showError = () => {
-    if (session === requestedSession && view === 'report') {
-      showNotice(root.querySelector('.report section'), 'report-status', 'The PNG report could not be downloaded. Please try again.');
+    if (request === reportRequest && section?.isConnected) {
+      showNotice(section, 'report-status', 'The PNG report could not be downloaded. Please try again.');
     }
   };
-  showNotice(root.querySelector('.report section'), 'report-status', '');
+  showNotice(section, 'report-status', '');
   try {
     const c = document.createElement('canvas');
     c.width = 1400;
