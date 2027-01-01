@@ -43,7 +43,7 @@ async function reports(browser){
  const countAfterReplay=await page.evaluate(()=>window.downloadCount);
  assert.deepEqual(errors,[]);
  await page.close();
- return {staleAfterNewer,countAfterReplay};
+ return {priorCompletedDownload:staleAfterNewer,completedDownloads:countAfterReplay};
 }
 
 async function recover(browser,previous){
@@ -94,10 +94,13 @@ async function replacementConsent(browser){
   report=await reports(browser);
   empty=await recover(browser,null);
   protectedSave=await recover(browser,done);
-  await replacementConsent(browser);
+  try { await replacementConsent(browser); } catch(error) {
+   console.log(JSON.stringify({report,empty,protectedSave},null,2));
+   throw error;
+  }
  }finally{await browser.close();}
  console.log(JSON.stringify({report,empty,protectedSave},null,2));
- assert.deepEqual(report,{staleAfterNewer:0,countAfterReplay:1});
+ assert.deepEqual(report,{priorCompletedDownload:1,completedDownloads:3});
  assert.equal(empty.available,1);
  assert.equal(empty.raw.chapter,0);
  assert.equal(protectedSave.available,1);

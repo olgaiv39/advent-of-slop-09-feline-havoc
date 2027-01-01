@@ -267,9 +267,8 @@ function reportDownload() {
   const stats = [...session.state.save.stats];
   const request = ++reportRequest;
   const section = root.querySelector('.report section');
-  const isCurrent = () => request === reportRequest && section?.isConnected;
   const showError = () => {
-    if (isCurrent()) {
+    if (request === reportRequest && section?.isConnected) {
       showNotice(section, 'report-status', 'The PNG report could not be downloaded. Please try again.');
     }
   };
@@ -286,7 +285,6 @@ function reportDownload() {
     const img = new Image();
     img.onerror = showError;
     img.onload = () => {
-      if (!isCurrent()) return;
       try {
         g.fillStyle='#efe0c2';g.fillRect(0,0,1400,1000);g.fillStyle='#cbbd98';g.fillRect(735,118,570,578);paintReportCat(g,img);
         g.strokeStyle='#7a634c';g.strokeRect(35,35,1330,930);
@@ -295,7 +293,6 @@ function reportDownload() {
         g.font='italic 40px Georgia';g.fillText('Times forgiven: Every single time.',75,785);
         g.font='25px Georgia';g.fillText('Inspired by Olaf, a very real cat my ex and I adopted and raised together,',75,863);g.fillText('helping him grow into a healthy, energetic little troublemaker.',75,899);
         c.toBlob(blob => {
-          if (!isCurrent()) return;
           if (!blob) {
             showError();
             return;
