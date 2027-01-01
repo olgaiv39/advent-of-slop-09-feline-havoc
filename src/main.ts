@@ -2,7 +2,7 @@ import './style.css';
 import { apartmentUrl, catSheetUrl, cuddleUrl, eveningUrl, kittenUrl, paintReportCat, paintedCat, paintedOwner, sceneWidth, sceneHeight, type CatPose } from './presentation';
 import { depthDefs, depthMask, marksAt, objects, roomBoxes, roomAt } from './stage-map';
 import { chapters, incidents, nodes, rooms } from './world';
-import { freshCheckpoint, SaveStore, type CheckpointView } from './save';
+import { freshCheckpoint, saveKey, SaveStore, type CheckpointView } from './save';
 import { Simulation, type Command, type Effect } from './simulation';
 
 const root=document.querySelector<HTMLElement>('#app')!;
@@ -14,6 +14,7 @@ let coverSave = saves.read();
 let storageNotice = saveMessage(coverSave);
 let persist = true;
 let replacementChoices = false;
+let confirmingReplacement = false;
 let pendingCheckpoint: CheckpointView | null = null;
 let session = new Simulation(freshCheckpoint(nextSeed()), handleEffect);
 let view:'cover'|'game'|'quiet'|'report'|'memory'='cover', paused=false, menu=false,sound=false;
@@ -241,8 +242,18 @@ function showSaveConflict() {
   showStorageNotice();
 }
 
-function loadSavedDay(fromRecovery = false) {
-  if (fromRecovery && !confirm('Load the saved day and discard unsaved progress in this tab?')) return;
+async function confirmSaveAction(message: string): Promise<boolean> {
+  if (!confirm(message)) return false;
+  // Chromium can retain a stale Storage snapshot until the native dialog's task ends.
+  confirmingReplacement = true;
+  await new Promise<void>(resolve => setTimeout(resolve, 0));
+  confirmingReplacement = false;
+  return true;
+}
+
+async function loadSavedDay(fromRecovery = false) {
+  if (confirmingReplacement) return;
+  if (fromRecovery && !await confirmSaveAction('Load the saved day and discard unsaved progress in this tab?')) return;
   const result = saves.read(fromRecovery);
   const recovered = result.kind === 'valid' ? result :
     !fromRecovery && result.kind === 'unavailable' ? result.cached : undefined;
@@ -257,7 +268,8 @@ function loadSavedDay(fromRecovery = false) {
   } else showStorageNotice();
 }
 
-function startDay(intent: 'start' | 'restart' | 'replay' | 'replace-saved') {
+async function startDay(intent: 'start' | 'restart' | 'replay' | 'replace-saved') {
+  if (confirmingReplacement) return;
   const review = saves.reviewReplacement();
   if (!review) {
     if (intent === 'start') {
@@ -284,7 +296,7 @@ function startDay(intent: 'start' | 'restart' | 'replay' | 'replace-saved') {
       : record.kind === 'missing' ? 'There is no saved day.' : saveMessage(record);
     const question = intent === 'restart' ? 'Start a new day with Olaf?' :
       record.kind === 'missing' ? 'Save a new day with Olaf?' : 'Start a new day and replace the saved day?';
-    if (!confirm(description + ' ' + question)) {
+    if (!await confirmSaveAction(description + ' ' + question)) {
       saves.cancelReplacement();
       return;
     }
@@ -389,10 +401,10 @@ root.addEventListener('click', event => {
   if (action === 'sound') { void audio(); return; }
   if (action === 'help') { document.querySelector<HTMLDialogElement>('#help')?.showModal(); audioLevel(0); return; }
   if (action === 'start' || action === 'replay' || action === 'restart' || action === 'replace-saved') {
-    startDay(action);
+    void startDay(action);
     return;
   }
-  if (action === 'continue' || action === 'load-saved') { loadSavedDay(action === 'load-saved'); return; }
+  if (action === 'continue' || action === 'load-saved') { void loadSavedDay(action === 'load-saved'); return; }
   if (action === 'pause') { paused = !paused; audioLevel(0); update(); return; }
   if (action === 'report' || action === 'quiet' || action === 'memory') {
     if (session.state.save.done) { view = action; render(); }
@@ -439,6 +451,9 @@ document.addEventListener('keydown', e => {
   if (view === 'game' && e.key === 'Escape') { paused = !paused; audioLevel(0); update(); }
   if (e.key.toLowerCase() === 'e') command({ kind: 'task' });
   if (e.key.toLowerCase() === 'o' && isPlaying() && session.acceptingInput) { menu = !menu; update(); }
+});
+window.addEventListener('storage', event => {
+  if (event.key === saveKey || event.key === null) saves.noteExternalChange(event.newValue);
 });
 document.addEventListener('visibilitychange',()=>{last=0;if(document.hidden)audioLevel(0);});
 function tick(now:number){

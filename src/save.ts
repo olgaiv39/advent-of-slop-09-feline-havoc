@@ -155,6 +155,14 @@ export class SaveStore {
     this.replacement = undefined;
   }
 
+  noteExternalChange(raw: string | null): void {
+    const pending = this.replacement;
+    if (pending && pending.raw !== raw) {
+      this.cancelReplacement();
+      this.conflicted = true;
+    }
+  }
+
   replaceReviewed(checkpoint: CheckpointView, review: ReplacementReview, confirmed: boolean): SaveWrite {
     const pending = this.replacement;
     this.cancelReplacement();

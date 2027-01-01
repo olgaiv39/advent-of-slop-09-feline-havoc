@@ -240,9 +240,22 @@ test('playing after an unreadable start cannot claim a previously observed check
   assert.equal(saves.reviewReplacement(), null);
   saves.startUnsaved();
   disk.readsBlocked = false;
-  assert.equal(saves.writeIfMissing(freshCheckpoint(43)), 'changed');
   disk.raw = null;
   assert.equal(saves.reviewReplacement().belongsToSession, false);
+  assert.equal(saves.writeIfMissing(freshCheckpoint(43)), 'changed');
   assert.equal(saves.write(freshCheckpoint(43)), 'changed');
   assert.equal(disk.writes, 0);
+});
+
+test('an intervening storage notification invalidates confirmation even if the old bytes return', () => {
+  const raw = JSON.stringify(freshCheckpoint(42));
+  const [disk, saves] = storage(raw);
+  saves.read();
+  const review = saves.reviewReplacement();
+  saves.noteExternalChange(raw);
+  assert.equal(saves.replaceReviewed(freshCheckpoint(43), review, true), 'saved');
+  const current = saves.reviewReplacement();
+  saves.noteExternalChange(null);
+  assert.equal(saves.replaceReviewed(freshCheckpoint(44), current, true), 'changed');
+  assert.equal(JSON.parse(disk.raw).seed, 43);
 });

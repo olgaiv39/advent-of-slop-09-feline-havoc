@@ -55,6 +55,8 @@ async function replay(browser){
   await review.accept();
   await pending;
   assert.equal(await checkpoint(b),completed,'An explicit review cannot replace different bytes');
+  await notice(a).filter({hasText:'changed elsewhere'}).waitFor();
+  assert.equal(await checkpoint(b),completed);
   assert.equal(await button(a,'replay').count(),1);
 
   a.once('dialog',dialog=>dialog.accept());
@@ -85,6 +87,8 @@ async function restart(browser){
   await review.accept();
   await pending;
   assert.equal(await checkpoint(b),newer,'Restart must compare the bytes reviewed before opening the dialog');
+  await notice(a).filter({hasText:'changed elsewhere'}).waitFor();
+  assert.equal(await checkpoint(b),newer);
 
   const dialogs=[];
   const dismiss=dialog=>{dialogs.push(dialog.message());return dialog.dismiss();};
@@ -102,7 +106,7 @@ async function restart(browser){
   await button(a,'save-retry').click();
   a.once('dialog',dialog=>dialog.accept());
   await button(a,'load-saved').click();
-  assert.match(await notice(a).textContent(),/No saved day/);
+  await notice(a).filter({hasText:'No saved day'}).waitFor();
   await button(a,'save-retry').click();
   assert.equal(await checkpoint(b),null,'No retry resurrects a deleted day');
  });
@@ -129,6 +133,7 @@ async function protectedRecovery(browser){
   assert.equal(await checkpoint(a),original);
   a.once('dialog',dialog=>dialog.accept());
   await button(a,'restart').click();
+  await a.waitForFunction(([key,original])=>localStorage.getItem(key)!==original,[key,original]);
   const restarted=await checkpoint(a);
   assert.notEqual(restarted,original);
 
@@ -139,6 +144,7 @@ async function protectedRecovery(browser){
    assert.equal(await checkpoint(b),raw);
    a.once('dialog',dialog=>dialog.accept());
    await button(a,'load-saved').click();
+   await notice(a).filter({hasText:/could not be read|unsupported/}).waitFor();
    await button(a,'restart').click();
    assert.equal(await checkpoint(b),raw,'Failed Load saved day must not grant ownership');
    a.once('dialog',dialog=>dialog.dismiss());
@@ -147,13 +153,18 @@ async function protectedRecovery(browser){
   }
   a.once('dialog',dialog=>dialog.accept());
   await button(a,'replace-saved').click();
+  await a.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).chapter===0,key);
   assert.equal(JSON.parse(await checkpoint(b)).chapter,0);
  });
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||undefined});
  try{
-  for(const test of [replay,restart,protectedRecovery]){
+  const cases=[replay,restart,protectedRecovery];
+  const selected=process.env.OLAF_REPLACEMENT_CASE;
+  assert(!selected||cases.some(test=>test.name===selected),'Unknown replacement test case');
+  for(const test of cases){
+   if(selected&&test.name!==selected)continue;
    await test(browser);
    console.log(test.name+' passed');
   }

@@ -176,7 +176,7 @@ const capturePath=name=>join(captureDir,name);
   await replacement.evaluate(()=>{window.blockSaveWrite=true;});
   replacement.once('dialog',dialog=>dialog.accept());
   await act(replacement,'start').click();
-  assert.match(await replacement.locator('#save-status').textContent(),/could not be saved/);
+  await replacement.locator('#save-status').filter({hasText:'could not be saved'}).waitFor();
   const newer=JSON.stringify({...fixture,chapter:2,task:2,version:3});
   await replacement.evaluate(raw=>{
    window.blockSaveWrite=false;
