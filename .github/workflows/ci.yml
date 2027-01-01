@@ -70,6 +70,8 @@ jobs:
           node scripts/verify-site.mjs served "$url" "$GITHUB_SHA"
           CAPTURE=0 node scripts/ci-browser.cjs "$url"
           PLAY_URL="$url" node tests/browser.cjs
+          node tests/reliability-browser.cjs "$url"
+          node tests/replacement-browser.cjs "$url"
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7
         if: always() && hashFiles('qa-output/server.log') != ''
         with:

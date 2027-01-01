@@ -258,3 +258,38 @@ test('the logical frame clock caps long gaps and ignores invalid elapsed values'
   for (const elapsed of [-.04, Infinity, NaN]) session.advance(elapsed);
   assert.equal(session.state.time, .06);
 });
+
+test('redirecting or canceling before motion does not commit an obsolete first edge', () => {
+  const actor = spawnActor(2, 154);
+  routeActor(actor, 10);
+  routeActor(actor, 18);
+  assert.deepEqual(actor.path, [18]);
+  const session = new Simulation(freshCheckpoint(42));
+  session.command({kind:'task'});
+  session.command({kind:'cancel'});
+  session.advance(.03125);
+  assert.deepEqual([session.state.person.x,session.state.person.y],nodes[16]);
+  assert.equal(session.state.job,null);
+});
+
+test('a job starts only with the portion of a frame spent at its destination', () => {
+  const session = new Simulation(freshCheckpoint(42));
+  session.command({kind:'task'});
+  const length = traceLength(16, 12);
+  for(let remaining=length/190-.02; remaining>0;){
+    const step=Math.min(remaining,.05);
+    session.advance(step);
+    remaining-=step;
+  }
+  close(session.state.job.left,7);
+  session.advance(.05);
+  close(session.state.job.left,6.97);
+});
+function traceLength(from,to) {
+  let total=0;
+  for(const next of route(from,to)){
+    total+=Math.hypot(nodes[next][0]-nodes[from][0],nodes[next][1]-nodes[from][1]);
+    from=next;
+  }
+  return total;
+}

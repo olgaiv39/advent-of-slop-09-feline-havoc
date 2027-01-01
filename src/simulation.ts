@@ -24,12 +24,13 @@ export function spawnActor(node: number, speed: number): Actor {
 
 export function routeActor(actor: Actor, target: number): void {
   if (!isNode(target)) return;
-  const next = actor.edgeTo ?? actor.path[0];
-  actor.path = next === undefined ? route(actor.node, target) : [next, ...route(next, target)];
+  const next = actor.edgeTo;
+  actor.path = next === null ? route(actor.node, target) : [next, ...route(next, target)];
   actor.target = target;
 }
 
-export function moveActor(actor: Actor, dt: number): void {
+export function moveActor(actor: Actor, dt: number): number {
+  if (!Number.isFinite(dt) || dt < 0 || !Number.isFinite(actor.speed) || actor.speed <= 0) return 0;
   let remaining = actor.speed * dt;
   let arrivals = 0;
   for (const next of actor.path) {
@@ -55,6 +56,7 @@ export function moveActor(actor: Actor, dt: number): void {
   }
   if (arrivals) actor.path.splice(0, arrivals);
   actor.moving = actor.path.length > 0;
+  return actor.moving ? 0 : remaining / actor.speed;
 }
 
 type Care =
@@ -149,7 +151,7 @@ export class Simulation {
         break;
       case 'cancel':
         m.job = null;
-        routeActor(m.person, m.person.path[0] ?? m.person.node);
+        routeActor(m.person, m.person.edgeTo ?? m.person.node);
         m.activity = '';
         break;
       case 'end-cuddle':
@@ -381,14 +383,14 @@ export class Simulation {
     if (s.done || !Number.isFinite(elapsed) || elapsed < 0) return;
     const dt = Math.min(.06, elapsed);
     m.time += dt;
-    moveActor(m.person, dt);
+    const timeAtDestination = moveActor(m.person, dt);
     if (!m.held) moveActor(m.olaf, dt);
     if (m.person.moving && m.time - this.stepBeat > .31) {
       this.stepBeat = m.time;
       this.emit({ kind: 'note', hz: 107 });
     }
     if (m.job && m.person.path.length === 0) {
-      m.job.left -= dt;
+      m.job.left -= timeAtDestination;
       if (m.job.left <= 0) {
         const { kind } = m.job;
         m.job = null;
