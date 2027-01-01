@@ -70,6 +70,23 @@ async function recover(browser,previous){
  return {available,raw};
 }
 
+async function replacementConsent(browser){
+ const context=await browser.newContext();
+ await context.addInitScript(({key,done})=>{
+   if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(done));
+ },{key,done});
+ const page=await context.newPage();
+ await page.goto(url);
+ let asked=false;
+ page.once('dialog',async dialog=>{asked=/replace the saved day/.test(dialog.message());await dialog.dismiss();});
+ await button(page,'start').click();
+ assert(asked,'Start must ask before replacing a valid checkpoint');
+ assert.deepEqual(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key),done);
+ await button(page,'continue').click();
+ await button(page,'report').waitFor();
+ await context.close();
+}
+
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||undefined});
  let report,empty,protectedSave;
@@ -77,6 +94,7 @@ async function recover(browser,previous){
   report=await reports(browser);
   empty=await recover(browser,null);
   protectedSave=await recover(browser,done);
+  await replacementConsent(browser);
  }finally{await browser.close();}
  console.log(JSON.stringify({report,empty,protectedSave},null,2));
  assert.deepEqual(report,{staleAfterNewer:0,countAfterReplay:1});
