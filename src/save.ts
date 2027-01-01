@@ -101,6 +101,7 @@ export class SaveStore {
   private observed: string | null | undefined;
   private verified: ValidSave | undefined;
   private protectedRecord = false;
+  private refusedUnobservedStart = false;
 
   private readonly storage: () => StorageAccess;
   private readonly nextSeed: () => number;
@@ -121,6 +122,7 @@ export class SaveStore {
     if (raw === this.observed && this.verified) return this.verified;
 
     this.observed = raw;
+    this.refusedUnobservedStart = false;
     const result = decodeSave(raw, this.nextSeed);
     this.verified = result.kind === 'valid' ? result : undefined;
     this.protectedRecord = result.kind === 'malformed' || result.kind === 'unsupported';
@@ -128,11 +130,23 @@ export class SaveStore {
   }
 
   write(checkpoint: CheckpointView, replace = false): SaveWrite {
+    return this.commit(checkpoint, replace, this.observed);
+  }
+
+  // An unverified new day may be kept only when an explicit retry proves there is no record.
+  writeIfMissing(checkpoint: CheckpointView): SaveWrite {
+    if (this.refusedUnobservedStart || typeof this.observed === 'string') return 'changed';
+    const result = this.commit(checkpoint, false, null);
+    if (result === 'changed') this.refusedUnobservedStart = true;
+    return result;
+  }
+
+  private commit(checkpoint: CheckpointView, replace: boolean, expected: string | null | undefined): SaveWrite {
     if (this.protectedRecord && !replace) return 'protected';
-    if (this.observed === undefined) return 'unavailable';
+    if (expected === undefined) return 'unavailable';
     try {
       const storage = this.storage();
-      if (storage.getItem(saveKey) !== this.observed) return 'changed';
+      if (storage.getItem(saveKey) !== expected) return 'changed';
       const snapshot = copyCheckpoint(checkpoint);
       const raw = JSON.stringify(snapshot);
       storage.setItem(saveKey, raw);

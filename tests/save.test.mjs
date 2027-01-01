@@ -133,3 +133,26 @@ test('legacy fallback randomness is stable across read retries in the same page'
   assert.equal(saves.read().checkpoint.seed, 4);
   assert.equal(seed, 5);
 });
+
+test('explicit retry of an unreadable new day requires empty storage and remembers conflicts', () => {
+  const [available,first]=storage();
+  available.readsBlocked=true;
+  assert.equal(first.read().kind,'unavailable');
+  assert.equal(first.write(freshCheckpoint(44)),'unavailable');
+  available.readsBlocked=false;
+  available.writesBlocked=true;
+  assert.equal(first.writeIfMissing(freshCheckpoint(44)),'unavailable');
+  available.writesBlocked=false;
+  assert.equal(first.writeIfMissing(freshCheckpoint(45)),'saved');
+  assert.equal(JSON.parse(available.raw).seed,45);
+
+  const [protectedIO,pending]=storage(JSON.stringify(legacy));
+  protectedIO.readsBlocked=true;
+  assert.equal(pending.read().kind,'unavailable');
+  protectedIO.readsBlocked=false;
+  assert.equal(pending.writeIfMissing(freshCheckpoint(1)),'changed');
+  assert.deepEqual(JSON.parse(protectedIO.raw),legacy);
+  protectedIO.raw=null;
+  assert.equal(pending.writeIfMissing(freshCheckpoint(1)),'changed');
+  assert.equal(protectedIO.raw,null);
+});

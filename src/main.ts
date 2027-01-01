@@ -14,6 +14,7 @@ let coverSave = saves.read();
 let storageNotice = saveMessage(coverSave);
 let persist = true;
 let replaceProtectedSave = false;
+let pendingCheckpoint: CheckpointView | null = null;
 let session = new Simulation(freshCheckpoint(nextSeed()), handleEffect);
 let view:'cover'|'game'|'quiet'|'report'|'memory'='cover', paused=false, menu=false,sound=false;
 let last=0,painted=0,focusRoom=-2;
@@ -174,7 +175,12 @@ function showNotice(parent: Element | null, id: string, message: string) {
 
 function showStorageNotice() {
   const container = { cover: '.cover > div', game: 'aside', quiet: '.scene-copy', memory: '.scene-copy', report: '.report section' }[view];
-  showNotice(root.querySelector(container), 'save-status', storageNotice);
+  const parent = root.querySelector(container);
+  showNotice(parent, 'save-status', storageNotice);
+  const retry = parent?.querySelector('[data-action="save-retry"]');
+  if (pendingCheckpoint && !retry) {
+    parent?.querySelector('#save-status')?.insertAdjacentHTML('afterend', button('save-retry', 'Retry saving'));
+  } else if (!pendingCheckpoint) retry?.remove();
 }
 
 function saveMessage(result: ReturnType<SaveStore['read']>): string {
@@ -189,10 +195,19 @@ function saveMessage(result: ReturnType<SaveStore['read']>): string {
   }
 }
 
-function checkpoint(value: CheckpointView) {
-  if (!persist) return;
-  const result = saves.write(value, replaceProtectedSave);
-  if (result === 'saved') replaceProtectedSave = false;
+function checkpoint(value: CheckpointView, retry = false) {
+  pendingCheckpoint = value;
+  if (!persist && !retry) {
+    storageNotice = 'Saved progress is temporarily inaccessible. Retry to save this day if no saved day exists.';
+    showStorageNotice();
+    return;
+  }
+  const result = persist ? saves.write(value, replaceProtectedSave) : saves.writeIfMissing(value);
+  if (result === 'saved') {
+    persist = true;
+    replaceProtectedSave = false;
+    pendingCheckpoint = null;
+  }
   storageNotice = result === 'saved' ? '' : result === 'changed'
     ? 'The saved day changed elsewhere. This session’s progress has not been saved.'
     : 'This session’s progress could not be saved.';
@@ -227,9 +242,13 @@ function begin(again: boolean) {
     return;
   }
 
+  if (again && view === 'cover' && result.kind === 'valid' &&
+      !confirm('Start a new day and replace the saved day?')) return;
+
+  pendingCheckpoint = null;
   persist = !again || result.kind !== 'unavailable';
   replaceProtectedSave = again && protectedSave;
-  storageNotice = !persist ? 'Saved progress is temporarily inaccessible. This new day will not be saved.' :
+  storageNotice = !persist ? 'Saved progress is temporarily inaccessible. Retry to save this day if no saved day exists.' :
     again ? '' : saveMessage(result);
   session = new Simulation(!again && recovered ? recovered.checkpoint : freshCheckpoint(nextSeed()), handleEffect);
   view = session.state.save.done ? 'quiet' : 'game';
@@ -248,8 +267,9 @@ function reportDownload() {
   const stats = [...session.state.save.stats];
   const request = ++reportRequest;
   const section = root.querySelector('.report section');
+  const isCurrent = () => request === reportRequest && section?.isConnected;
   const showError = () => {
-    if (request === reportRequest && section?.isConnected) {
+    if (isCurrent()) {
       showNotice(section, 'report-status', 'The PNG report could not be downloaded. Please try again.');
     }
   };
@@ -266,6 +286,7 @@ function reportDownload() {
     const img = new Image();
     img.onerror = showError;
     img.onload = () => {
+      if (!isCurrent()) return;
       try {
         g.fillStyle='#efe0c2';g.fillRect(0,0,1400,1000);g.fillStyle='#cbbd98';g.fillRect(735,118,570,578);paintReportCat(g,img);
         g.strokeStyle='#7a634c';g.strokeRect(35,35,1330,930);
@@ -274,6 +295,7 @@ function reportDownload() {
         g.font='italic 40px Georgia';g.fillText('Times forgiven: Every single time.',75,785);
         g.font='25px Georgia';g.fillText('Inspired by Olaf, a very real cat my ex and I adopted and raised together,',75,863);g.fillText('helping him grow into a healthy, energetic little troublemaker.',75,899);
         c.toBlob(blob => {
+          if (!isCurrent()) return;
           if (!blob) {
             showError();
             return;
@@ -320,6 +342,7 @@ root.addEventListener('click', event => {
     if (session.state.save.done) { view = action; render(); }
     return;
   }
+  if (action === 'save-retry' && pendingCheckpoint) { checkpoint(pendingCheckpoint, true); return; }
   if (action === 'download' && view === 'report') { reportDownload(); return; }
   if (!isPlaying() || !session.acceptingInput) return;
   if (target.closest('[data-cat]') || action === 'olaf') {
