@@ -117,10 +117,16 @@ test('unknown or damaged formats require replacement consent and stay untouched 
     saves.read();
     assert.equal(saves.write(freshCheckpoint(42)), 'protected');
     assert.equal(disk.raw, raw);
+    const review = saves.reviewReplacement();
+    assert.equal(saves.replaceReviewed(freshCheckpoint(42), review, false), 'protected');
+    const consent = saves.reviewReplacement();
     disk.raw = JSON.stringify(freshCheckpoint(75));
-    assert.equal(saves.write(freshCheckpoint(42), true), 'changed');
+    assert.equal(saves.replaceReviewed(freshCheckpoint(42), consent, true), 'changed');
     disk.raw = raw;
-    assert.equal(saves.write(freshCheckpoint(42), true), 'saved');
+    assert.equal(saves.replaceReviewed(freshCheckpoint(42), consent, true), 'changed');
+    const updatedReview = saves.reviewReplacement();
+    assert.equal(updatedReview.belongsToSession, false);
+    assert.equal(saves.replaceReviewed(freshCheckpoint(42), updatedReview, true), 'saved');
     assert.deepEqual(JSON.parse(disk.raw), freshCheckpoint(42));
   }
 });
@@ -155,4 +161,88 @@ test('explicit retry of an unreadable new day requires empty storage and remembe
   protectedIO.raw=null;
   assert.equal(pending.writeIfMissing(freshCheckpoint(1)),'changed');
   assert.equal(protectedIO.raw,null);
+});
+
+test('a stale completed day cannot acquire authority by inspecting a newer day', () => {
+  const older = JSON.stringify({...freshCheckpoint(42),chapter:3,task:3,done:true});
+  const newer = JSON.stringify({...freshCheckpoint(43),secure:true,boredom:.13});
+  const [disk, saves] = storage(older);
+  saves.read();
+  disk.raw = newer;
+  const found = saves.reviewReplacement();
+  assert.equal(found.belongsToSession, false);
+  assert.equal(saves.replaceReviewed(freshCheckpoint(44), found, false), 'changed');
+  assert.equal(saves.write(freshCheckpoint(44)), 'changed');
+  disk.raw = older;
+  assert.equal(saves.write(freshCheckpoint(44)), 'changed');
+  assert.equal(disk.writes, 0);
+});
+
+test('restart consent is single-use and compares the reviewed bytes after confirmation', () => {
+  const original = JSON.stringify(freshCheckpoint(42));
+  const [disk, saves] = storage(original);
+  saves.read();
+  const first = saves.reviewReplacement();
+  assert.equal(first.belongsToSession, true);
+  disk.raw = JSON.stringify({...freshCheckpoint(42),secure:true});
+  const newer = disk.raw;
+  assert.equal(saves.replaceReviewed(freshCheckpoint(44), first, true), 'changed');
+  assert.equal(disk.raw, newer);
+  const cancelled = saves.reviewReplacement();
+  saves.cancelReplacement();
+  assert.equal(saves.replaceReviewed(freshCheckpoint(44), cancelled, true), 'changed');
+  const current = saves.reviewReplacement();
+  assert.equal(saves.replaceReviewed(freshCheckpoint(44), current, true), 'saved');
+  assert.equal(JSON.parse(disk.raw).seed, 44);
+  disk.raw = newer;
+  assert.equal(saves.replaceReviewed(freshCheckpoint(45), current, true), 'changed');
+  assert.equal(disk.raw, newer);
+  assert.equal(disk.writes, 1);
+});
+
+test('deletion and failed recovery reads grant no old-session write authority', () => {
+  const [disk, saves] = storage(JSON.stringify(freshCheckpoint(42)));
+  saves.read();
+  disk.readsBlocked = true;
+  assert.equal(saves.reviewReplacement(), null);
+  assert.equal(saves.read(true).kind, 'unavailable');
+  disk.readsBlocked = false;
+  disk.raw = null;
+  assert.equal(saves.read(true).kind, 'missing');
+  assert.equal(saves.write(freshCheckpoint(42)), 'changed');
+  const review = saves.reviewReplacement();
+  assert.equal(review.belongsToSession, false);
+  assert.equal(saves.replaceReviewed(freshCheckpoint(43), review, false), 'changed');
+  assert.equal(disk.raw, null);
+  disk.raw = JSON.stringify({...freshCheckpoint(44), chapter: 1});
+  assert.equal(saves.read(true).checkpoint.seed, 44);
+  assert.equal(saves.write({...freshCheckpoint(44), chapter: 2}), 'saved');
+});
+
+test('a replacement write failure requires a new review and leaves the previous day intact', () => {
+  const raw = JSON.stringify(freshCheckpoint(42));
+  const [disk, saves] = storage(raw);
+  saves.read();
+  const first = saves.reviewReplacement();
+  disk.writesBlocked = true;
+  assert.equal(saves.replaceReviewed(freshCheckpoint(43), first, true), 'unavailable');
+  assert.equal(disk.raw, raw);
+  disk.writesBlocked = false;
+  assert.equal(saves.replaceReviewed(freshCheckpoint(43), first, true), 'changed');
+  assert.equal(saves.replaceReviewed(freshCheckpoint(43), saves.reviewReplacement(), true), 'saved');
+});
+
+test('playing after an unreadable start cannot claim a previously observed checkpoint', () => {
+  const raw = JSON.stringify(freshCheckpoint(42));
+  const [disk, saves] = storage(raw);
+  saves.read();
+  disk.readsBlocked = true;
+  assert.equal(saves.reviewReplacement(), null);
+  saves.startUnsaved();
+  disk.readsBlocked = false;
+  assert.equal(saves.writeIfMissing(freshCheckpoint(43)), 'changed');
+  disk.raw = null;
+  assert.equal(saves.reviewReplacement().belongsToSession, false);
+  assert.equal(saves.write(freshCheckpoint(43)), 'changed');
+  assert.equal(disk.writes, 0);
 });

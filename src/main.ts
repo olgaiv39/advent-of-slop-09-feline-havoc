@@ -13,7 +13,7 @@ const saves = new SaveStore(() => localStorage, nextSeed);
 let coverSave = saves.read();
 let storageNotice = saveMessage(coverSave);
 let persist = true;
-let replaceProtectedSave = false;
+let replacementChoices = false;
 let pendingCheckpoint: CheckpointView | null = null;
 let session = new Simulation(freshCheckpoint(nextSeed()), handleEffect);
 let view:'cover'|'game'|'quiet'|'report'|'memory'='cover', paused=false, menu=false,sound=false;
@@ -181,6 +181,12 @@ function showStorageNotice() {
   if (pendingCheckpoint && !retry) {
     parent?.querySelector('#save-status')?.insertAdjacentHTML('afterend', button('save-retry', 'Retry saving'));
   } else if (!pendingCheckpoint) retry?.remove();
+  const choices = parent?.querySelector('[data-save-choices]');
+  if (replacementChoices && !choices) {
+    parent?.querySelector('#save-status')?.insertAdjacentHTML('afterend',
+      '<div class="actions" data-save-choices>' +
+      button('load-saved', 'Load saved day') + button('replace-saved', 'Review replacement') + '</div>');
+  } else if (!replacementChoices) choices?.remove();
 }
 
 function saveMessage(result: ReturnType<SaveStore['read']>): string {
@@ -202,15 +208,17 @@ function checkpoint(value: CheckpointView, retry = false) {
     showStorageNotice();
     return;
   }
-  const result = persist ? saves.write(value, replaceProtectedSave) : saves.writeIfMissing(value);
+  const result = persist ? saves.write(value) : saves.writeIfMissing(value);
   if (result === 'saved') {
     persist = true;
-    replaceProtectedSave = false;
+    replacementChoices = false;
     pendingCheckpoint = null;
   }
-  storageNotice = result === 'saved' ? '' : result === 'changed'
-    ? 'The saved day changed elsewhere. This session’s progress has not been saved.'
-    : 'This session’s progress could not be saved.';
+  if (result === 'changed') {
+    showSaveConflict();
+    return;
+  }
+  storageNotice = result === 'saved' ? '' : 'This session’s progress could not be saved.';
   showStorageNotice();
 }
 
@@ -227,30 +235,80 @@ function handleEffect(effect: Effect) {
   }
 }
 
-function begin(again: boolean) {
-  const result = saves.read();
-  const recovered = result.kind === 'valid' ? result : result.kind === 'unavailable' ? result.cached : undefined;
-  const protectedSave = result.kind === 'malformed' || result.kind === 'unsupported';
-  if (!again && !recovered) {
+function showSaveConflict() {
+  replacementChoices = true;
+  storageNotice = 'The saved day changed elsewhere. This session is still open. Load the saved day or review a replacement.';
+  showStorageNotice();
+}
+
+function loadSavedDay(fromRecovery = false) {
+  if (fromRecovery && !confirm('Load the saved day and discard unsaved progress in this tab?')) return;
+  const result = saves.read(fromRecovery);
+  const recovered = result.kind === 'valid' ? result :
+    !fromRecovery && result.kind === 'unavailable' ? result.cached : undefined;
+  if (recovered) {
+    enterDay(recovered.checkpoint, true, saveMessage(result));
+    return;
+  }
+  storageNotice = result.kind === 'missing' ? 'No saved day was found.' : saveMessage(result);
+  if (view === 'cover') {
     coverSave = result;
-    storageNotice = result.kind === 'missing' ? 'No saved day was found.' : saveMessage(result);
     render();
+  } else showStorageNotice();
+}
+
+function startDay(intent: 'start' | 'restart' | 'replay' | 'replace-saved') {
+  const review = saves.reviewReplacement();
+  if (!review) {
+    if (intent === 'start') {
+      enterDay(freshCheckpoint(nextSeed()), false, '');
+      checkpoint(session.state.save);
+    } else {
+      storageNotice = 'The saved day could not be read. Your current day is still open. Try again when storage is available.';
+      showStorageNotice();
+    }
     return;
   }
-  if (again && protectedSave && !confirm(saveMessage(result) + ' Replace it with a new day?')) {
-    replaceProtectedSave = false;
+  const explicit = intent === 'replace-saved';
+  if (!review.belongsToSession && !explicit) {
+    saves.cancelReplacement();
+    showSaveConflict();
     return;
   }
+  const { record } = review;
+  const needsConsent = explicit || intent === 'restart' ||
+    (intent === 'start' && record.kind !== 'missing');
+  if (needsConsent) {
+    const description = record.kind === 'valid'
+      ? (record.checkpoint.done ? 'The saved day is complete.' : 'The saved day is at Chapter ' + (record.checkpoint.chapter + 1) + '.')
+      : record.kind === 'missing' ? 'There is no saved day.' : saveMessage(record);
+    const question = intent === 'restart' ? 'Start a new day with Olaf?' :
+      record.kind === 'missing' ? 'Save a new day with Olaf?' : 'Start a new day and replace the saved day?';
+    if (!confirm(description + ' ' + question)) {
+      saves.cancelReplacement();
+      return;
+    }
+  }
+  const next = freshCheckpoint(nextSeed());
+  const result = saves.replaceReviewed(next, review, needsConsent);
+  if (result === 'saved') enterDay(next, true, '');
+  else if (result === 'changed') showSaveConflict();
+  else if (result === 'unavailable' && intent === 'start' && record.kind === 'missing') {
+    enterDay(next, false, '');
+    checkpoint(session.state.save);
+  } else {
+    storageNotice = 'The new day could not be saved. Your current day is still open.';
+    showStorageNotice();
+  }
+}
 
-  if (again && view === 'cover' && result.kind === 'valid' &&
-      !confirm('Start a new day and replace the saved day?')) return;
-
+function enterDay(checkpoint: CheckpointView, canSave: boolean, notice: string) {
   pendingCheckpoint = null;
-  persist = !again || result.kind !== 'unavailable';
-  replaceProtectedSave = again && protectedSave;
-  storageNotice = !persist ? 'Saved progress is temporarily inaccessible. Retry to save this day if no saved day exists.' :
-    again ? '' : saveMessage(result);
-  session = new Simulation(!again && recovered ? recovered.checkpoint : freshCheckpoint(nextSeed()), handleEffect);
+  persist = canSave;
+  if (!canSave) saves.startUnsaved();
+  replacementChoices = false;
+  storageNotice = notice;
+  session = new Simulation(checkpoint, handleEffect);
   view = session.state.save.done ? 'quiet' : 'game';
   paused = false;
   menu = false;
@@ -260,7 +318,6 @@ function begin(again: boolean) {
   last = 0;
   painted = 0;
   render();
-  if (again) checkpoint(session.state.save);
 }
 
 function reportDownload() {
@@ -331,9 +388,11 @@ root.addEventListener('click', event => {
   const action = target.closest<HTMLElement>('[data-action]')?.dataset.action;
   if (action === 'sound') { void audio(); return; }
   if (action === 'help') { document.querySelector<HTMLDialogElement>('#help')?.showModal(); audioLevel(0); return; }
-  if (action === 'start' || action === 'replay') { begin(true); return; }
-  if (action === 'continue') { begin(false); return; }
-  if (action === 'restart') { if (confirm('Start a new day with Olaf?')) begin(true); return; }
+  if (action === 'start' || action === 'replay' || action === 'restart' || action === 'replace-saved') {
+    startDay(action);
+    return;
+  }
+  if (action === 'continue' || action === 'load-saved') { loadSavedDay(action === 'load-saved'); return; }
   if (action === 'pause') { paused = !paused; audioLevel(0); update(); return; }
   if (action === 'report' || action === 'quiet' || action === 'memory') {
     if (session.state.save.done) { view = action; render(); }

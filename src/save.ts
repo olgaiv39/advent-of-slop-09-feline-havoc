@@ -44,6 +44,7 @@ type ValidSave = { kind: 'valid'; checkpoint: CheckpointView; repaired: boolean 
 type DecodedSave = ValidSave | { kind: 'missing' | 'malformed' | 'unsupported' };
 type SaveRead = DecodedSave | { kind: 'unavailable'; cached: ValidSave | undefined };
 type SaveWrite = 'saved' | 'changed' | 'protected' | 'unavailable';
+export type ReplacementReview = Readonly<{ record: DecodedSave; belongsToSession: boolean }>;
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -101,7 +102,8 @@ export class SaveStore {
   private observed: string | null | undefined;
   private verified: ValidSave | undefined;
   private protectedRecord = false;
-  private refusedUnobservedStart = false;
+  private conflicted = false;
+  private replacement?: { review: ReplacementReview; raw: string | null };
 
   private readonly storage: () => StorageAccess;
   private readonly nextSeed: () => number;
@@ -111,7 +113,8 @@ export class SaveStore {
     this.nextSeed = nextSeed;
   }
 
-  read(): SaveRead {
+  read(onlyValid = false): SaveRead {
+    this.replacement = undefined;
     let raw: string | null;
     try {
       raw = this.storage().getItem(saveKey);
@@ -119,39 +122,86 @@ export class SaveStore {
       return { kind: 'unavailable', cached: this.verified };
     }
     // A legacy save without a seed gets the same fallback throughout this page session.
-    if (raw === this.observed && this.verified) return this.verified;
-
+    const result = raw === this.observed && this.verified ? this.verified : decodeSave(raw, this.nextSeed);
+    if (onlyValid && result.kind !== 'valid') {
+      if (raw !== this.observed) this.conflicted = true;
+      return result;
+    }
+    this.conflicted = false;
     this.observed = raw;
-    this.refusedUnobservedStart = false;
-    const result = decodeSave(raw, this.nextSeed);
     this.verified = result.kind === 'valid' ? result : undefined;
     this.protectedRecord = result.kind === 'malformed' || result.kind === 'unsupported';
     return result;
   }
 
-  write(checkpoint: CheckpointView, replace = false): SaveWrite {
-    return this.commit(checkpoint, replace, this.observed);
+  // Inspect the exact record to review without adopting it as the session's checkpoint.
+  reviewReplacement(): ReplacementReview | null {
+    this.replacement = undefined;
+    let raw: string | null;
+    try {
+      raw = this.storage().getItem(saveKey);
+    } catch {
+      return null;
+    }
+    const belongsToSession = !this.conflicted && raw === (this.observed ?? null);
+    if (!belongsToSession) this.conflicted = true;
+    const record = raw === this.observed && this.verified ? this.verified : decodeSave(raw, () => 0);
+    const review = { record, belongsToSession };
+    this.replacement = { review, raw };
+    return review;
+  }
+
+  cancelReplacement(): void {
+    this.replacement = undefined;
+  }
+
+  replaceReviewed(checkpoint: CheckpointView, review: ReplacementReview, confirmed: boolean): SaveWrite {
+    const pending = this.replacement;
+    this.cancelReplacement();
+    if (pending?.review !== review) return 'changed';
+    if (!confirmed) {
+      if (!review.belongsToSession || this.conflicted) return 'changed';
+      if (review.record.kind !== 'valid' && review.record.kind !== 'missing') return 'protected';
+    }
+    return this.commit(checkpoint, pending.raw);
+  }
+
+  startUnsaved(): void {
+    this.cancelReplacement();
+    this.conflicted ||= typeof this.observed === 'string';
+    this.observed = undefined;
+    this.verified = undefined;
+    this.protectedRecord = false;
+  }
+
+  write(checkpoint: CheckpointView): SaveWrite {
+    this.cancelReplacement();
+    if (this.conflicted) return 'changed';
+    if (this.protectedRecord) return 'protected';
+    return this.commit(checkpoint, this.observed);
   }
 
   // An unverified new day may be kept only when an explicit retry proves there is no record.
   writeIfMissing(checkpoint: CheckpointView): SaveWrite {
-    if (this.refusedUnobservedStart || typeof this.observed === 'string') return 'changed';
-    const result = this.commit(checkpoint, false, null);
-    if (result === 'changed') this.refusedUnobservedStart = true;
-    return result;
+    this.cancelReplacement();
+    if (this.conflicted || typeof this.observed === 'string') return 'changed';
+    return this.commit(checkpoint, null);
   }
 
-  private commit(checkpoint: CheckpointView, replace: boolean, expected: string | null | undefined): SaveWrite {
-    if (this.protectedRecord && !replace) return 'protected';
+  private commit(checkpoint: CheckpointView, expected: string | null | undefined): SaveWrite {
     if (expected === undefined) return 'unavailable';
     try {
       const storage = this.storage();
-      if (storage.getItem(saveKey) !== expected) return 'changed';
+      if (storage.getItem(saveKey) !== expected) {
+        this.conflicted = true;
+        return 'changed';
+      }
       const snapshot = copyCheckpoint(checkpoint);
       const raw = JSON.stringify(snapshot);
       storage.setItem(saveKey, raw);
       this.observed = raw;
       this.protectedRecord = false;
+      this.conflicted = false;
       this.verified = { kind: 'valid', checkpoint: snapshot, repaired: false };
       return 'saved';
     } catch {
